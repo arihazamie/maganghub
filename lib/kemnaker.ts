@@ -1,13 +1,11 @@
-// Fetch + filter lowongan Sistem Informasi dari API Kemnaker.
-// Tiap fetch pakai revalidate 900s (15 menit) -- Next.js cache otomatis,
-// gak perlu cron/DB terpisah. Simple dulu, optimize nanti kalo scale gede.
+// Baca lowongan dari file JSON hasil scripts/fetch-vacancies.mjs.
+// Data tidak lagi di-fetch live + cache Next.js -- refresh data pakai
+// script itu (cron/GitHub Action), bukan revalidate.
 
-const BASE_URL =
-  "https://api.kemnaker.go.id/maganghub/vacancy/v2/vacancies/published";
-const PER_PAGE = 100;
-const REVALIDATE_SECONDS = 900; // 15 menit
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
-const TARGET_NORM = "sistem informasi";
+const DATA_DIR = path.join(process.cwd(), "data");
 
 type StudyProgram = { id: string; name: string };
 type City = { id: string; name: string; province_id: string };
@@ -26,90 +24,15 @@ export type Vacancy = {
   published_at: string;
 };
 
-type ApiResponse = {
-  data: Vacancy[];
-  meta: { current_page: number; last_page: number; total: number };
-};
-
-function normalize(name: string) {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
+async function readJson(filename: string): Promise<Vacancy[]> {
+  const raw = await readFile(path.join(DATA_DIR, filename), "utf-8");
+  return JSON.parse(raw);
 }
 
-function matchSistemInformasi(v: Vacancy): boolean {
-  const programs = [v.study_program, ...(v.study_programs || [])];
-  return programs.some((p) => p && normalize(p.name) === TARGET_NORM);
-}
-
-async function fetchPage(page: number): Promise<ApiResponse> {
-  const url = `${BASE_URL}?page=${page}&limit=${PER_PAGE}`;
-  const res = await fetch(url, {
-    headers: { Accept: "application/json" },
-    next: { revalidate: REVALIDATE_SECONDS },
-  });
-  if (!res.ok) throw new Error(`Halaman ${page} gagal: ${res.status}`);
-  return res.json();
-}
-
-async function fetchPageWithRetry(
-  page: number,
-  retries = 3
-): Promise<ApiResponse | null> {
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      return await fetchPage(page);
-    } catch (e) {
-      lastError = e;
-      if (attempt < retries)
-        await new Promise((r) => setTimeout(r, attempt * 1000));
-    }
-  }
-  // Kemnaker API kadang timeout (504) di satu halaman acak. Daripada
-  // gagalkan seluruh fetch (ratusan lowongan lain jadi ikut hilang),
-  // skip halaman ini saja dan lanjut. Data jadi sedikit tidak lengkap,
-  // tapi lebih baik daripada halaman putih total.
-  console.warn(
-    `Halaman ${page} dilewati setelah ${retries}x gagal:`,
-    lastError
-  );
-  return null;
-}
-
-const CONCURRENCY = 8; // tiap page fetch udah kena Next data cache sendiri
-
-async function fetchAllPages(
-  lastPage: number,
-  firstPageData: Vacancy[]
-): Promise<Vacancy[]> {
-  const pages = Array.from({ length: lastPage - 1 }, (_, i) => i + 2);
-  const results: Vacancy[][] = [];
-
-  for (let i = 0; i < pages.length; i += CONCURRENCY) {
-    const batch = pages.slice(i, i + CONCURRENCY);
-    const batchResults = await Promise.all(
-      batch.map((page) => fetchPageWithRetry(page))
-    );
-    for (const r of batchResults) {
-      if (r) results.push(r.data);
-    }
-  }
-
-  return [firstPageData, ...results].flat();
+export async function getAllVacancies(): Promise<Vacancy[]> {
+  return readJson("all-vacancies.json");
 }
 
 export async function getSistemInformasiVacancies(): Promise<Vacancy[]> {
-  const first = await fetchPage(1);
-  const lastPage = first.meta.last_page;
-
-  const allVacancies = await fetchAllPages(lastPage, first.data);
-
-  const seen = new Set<string>();
-  const filtered: Vacancy[] = [];
-  for (const v of allVacancies) {
-    if (matchSistemInformasi(v) && !seen.has(v.id)) {
-      seen.add(v.id);
-      filtered.push(v);
-    }
-  }
-  return filtered;
+  return readJson("si-vacancies.json");
 }

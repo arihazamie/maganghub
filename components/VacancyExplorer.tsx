@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Vacancy } from "@/lib/kemnaker";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -107,6 +108,8 @@ export default function VacancyExplorer({
     DEFAULT_FILTERS.favoritesOnly
   );
   const [showFilters, setShowFilters] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 24;
 
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [statusMap, setStatusMap] = useState<Record<string, AppStatus>>({});
@@ -185,7 +188,7 @@ export default function VacancyExplorer({
   useEffect(() => {
     if (!hydrated) return;
     localStorage.setItem(THEME_KEY, theme);
-    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme, hydrated]);
 
   useEffect(() => {
@@ -345,6 +348,34 @@ export default function VacancyExplorer({
     statusMap,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+
+  // Kalau kriteria filter/sort/pencarian berubah, balik ke halaman 1.
+  // Ini pola "adjust state saat render" dari React docs, bukan effect,
+  // jadi gak memicu cascading render.
+  const filterKey = JSON.stringify({
+    query,
+    sort,
+    vacancyStatus,
+    appStatusFilter,
+    favoritesOnly,
+    cities,
+    minKuota,
+    maxKuota,
+    maxHariLalu,
+  });
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (filterKey !== prevFilterKey) {
+    setPrevFilterKey(filterKey);
+    if (page !== 1) setPage(1);
+  }
+
+  const paginated = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
+
   const tracked = useMemo(
     () =>
       Object.entries(statusMap).filter(([, s]) => s !== "belum") as [
@@ -405,7 +436,7 @@ export default function VacancyExplorer({
 
       {tracked.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-4 text-sm">
-          <span className="text-[var(--ink-muted)]">Lamaran saya:</span>
+          <span className="text-muted-foreground">Lamaran saya:</span>
           {STATUS_ORDER.filter((s) => s !== "belum" && trackedSummary[s]).map(
             (s) => (
               <Badge
@@ -414,9 +445,9 @@ export default function VacancyExplorer({
                   s === "diterima"
                     ? "success"
                     : s === "ditolak"
-                    ? "danger"
+                    ? "destructive"
                     : s === "wawancara"
-                    ? "warn"
+                    ? "warning"
                     : "info"
                 }>
                 {trackedSummary[s]} {STATUS_LABELS[s].toLowerCase()}
@@ -439,7 +470,7 @@ export default function VacancyExplorer({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="f-status"
-                className="text-sm text-[var(--ink-muted)]">
+                className="text-sm text-muted-foreground">
                 Status lowongan
               </label>
               <Select
@@ -463,7 +494,7 @@ export default function VacancyExplorer({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="f-appstatus"
-                className="text-sm text-[var(--ink-muted)]">
+                className="text-sm text-muted-foreground">
                 Status lamaran saya
               </label>
               <Select
@@ -488,7 +519,7 @@ export default function VacancyExplorer({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="f-kuota-min"
-                className="text-sm text-[var(--ink-muted)]">
+                className="text-sm text-muted-foreground">
                 Kuota minimum
               </label>
               <Input
@@ -504,7 +535,7 @@ export default function VacancyExplorer({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="f-kuota-max"
-                className="text-sm text-[var(--ink-muted)]">
+                className="text-sm text-muted-foreground">
                 Kuota maksimum
               </label>
               <Input
@@ -520,12 +551,14 @@ export default function VacancyExplorer({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="f-hari"
-                className="text-sm text-[var(--ink-muted)]">
+                className="text-sm text-muted-foreground">
                 Diposting dalam
               </label>
               <Select
                 value={maxHariLalu || "any"}
-                onValueChange={(v) => setMaxHariLalu(v === "any" ? "" : v)}>
+                onValueChange={(v) =>
+                  setMaxHariLalu(!v || v === "any" ? "" : v)
+                }>
                 <SelectTrigger id="f-hari">
                   <SelectValue />
                 </SelectTrigger>
@@ -549,7 +582,7 @@ export default function VacancyExplorer({
             </div>
 
             <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-              <label className="text-sm text-[var(--ink-muted)]">
+              <label className="text-sm text-muted-foreground">
                 Kota ({cities.length || "semua"})
               </label>
               <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
@@ -562,7 +595,7 @@ export default function VacancyExplorer({
                       onCheckedChange={() => toggleCity(name)}
                     />
                     <span>{name}</span>
-                    <span className="text-[var(--ink-faint)]">{count}</span>
+                    <span className="text-muted-foreground/70">{count}</span>
                   </label>
                 ))}
               </div>
@@ -603,13 +636,19 @@ export default function VacancyExplorer({
         ))}
       </div>
 
-      <p className="text-sm text-[var(--ink-muted)] mb-3">
-        {filtered.length} dari {vacancies.length} lowongan
+      <p className="text-sm text-muted-foreground mb-3">
+        {filtered.length === 0
+          ? "0"
+          : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(
+              safePage * PAGE_SIZE,
+              filtered.length
+            )}`}{" "}
+        dari {filtered.length} lowongan (total {vacancies.length})
       </p>
 
       {filtered.length === 0 ? (
         <Card className="p-8 text-center">
-          <p className="text-[var(--ink-muted)] mb-3">
+          <p className="text-muted-foreground mb-3">
             Tidak ada lowongan yang cocok dengan filter ini.
           </p>
           {activeFilterCount > 0 && (
@@ -622,49 +661,54 @@ export default function VacancyExplorer({
           )}
         </Card>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {filtered.map((v) => {
-            const ratio =
-              v.quantity_needed > 0
-                ? v.total_applications / v.quantity_needed
-                : 0;
-            const fill = Math.min(ratio, 1) * 100;
-            const competitive = ratio >= 1;
-            const appStatus: AppStatus = statusMap[v.id] ?? "belum";
-            const isFav = favorites.has(v.id);
-            return (
-              <li key={v.id}>
-                <Card className="relative p-4 flex flex-col sm:flex-row sm:items-center gap-4">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="absolute top-2 right-2"
-                    aria-label={isFav ? "Hapus dari favorit" : "Tambah favorit"}
-                    onClick={() => toggleFavorite(v.id)}>
-                    <Star
-                      className={
-                        isFav
-                          ? "fill-[var(--warn)] text-[var(--warn)]"
-                          : "text-[var(--ink-faint)]"
+        <>
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            {paginated.map((v) => {
+              const ratio =
+                v.quantity_needed > 0
+                  ? v.total_applications / v.quantity_needed
+                  : 0;
+              const fill = Math.min(ratio, 1) * 100;
+              const competitive = ratio >= 1;
+              const appStatus: AppStatus = statusMap[v.id] ?? "belum";
+              const isFav = favorites.has(v.id);
+              return (
+                <li key={v.id}>
+                  <Card className="relative flex h-full flex-col gap-3 p-4">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="absolute top-3 right-3"
+                      aria-label={
+                        isFav ? "Hapus dari favorit" : "Tambah favorit"
                       }
-                    />
-                  </Button>
+                      onClick={() => toggleFavorite(v.id)}>
+                      <Star
+                        className={
+                          isFav
+                            ? "fill-warning text-warning"
+                            : "text-muted-foreground/70"
+                        }
+                      />
+                    </Button>
 
-                  <div className="flex-1 min-w-0 pr-8">
-                    <h3 className="font-semibold leading-snug">
-                      {v.position_name}
-                    </h3>
-                    <p className="text-sm text-[var(--ink-muted)]">
-                      {v.organizer?.name}
-                    </p>
-                    <p className="text-sm text-[var(--ink-faint)] mb-2">
-                      {v.city?.name} · {timeAgo(v.published_at, now)}
-                    </p>
+                    <div className="pr-8">
+                      <h3 className="font-semibold leading-snug line-clamp-2">
+                        {v.position_name}
+                      </h3>
+                      <p className="text-sm text-muted-foreground line-clamp-1">
+                        {v.organizer?.name}
+                      </p>
+                      <p className="text-sm text-muted-foreground/70">
+                        {v.city?.name} · {timeAgo(v.published_at, now)}
+                      </p>
+                    </div>
+
                     <Select
                       value={appStatus}
                       onValueChange={(s) => setAppStatus(v.id, s as AppStatus)}>
                       <SelectTrigger
-                        className="w-fit h-7 text-xs"
+                        className="h-7 w-fit text-xs"
                         aria-label="Status lamaran">
                         <SelectValue />
                       </SelectTrigger>
@@ -678,36 +722,77 @@ export default function VacancyExplorer({
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
 
-                  <div className="sm:w-40 shrink-0">
-                    <div className="flex items-baseline gap-1 font-mono text-sm mb-1">
-                      <span>{v.total_applications}</span>
-                      <span className="text-[var(--ink-faint)]">/</span>
-                      <span>{v.quantity_needed}</span>
+                    <div className="mt-auto border-t border-border pt-3">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <div className="flex items-baseline gap-1 font-mono text-sm">
+                          <span>{v.total_applications}</span>
+                          <span className="text-muted-foreground/70">/</span>
+                          <span>{v.quantity_needed}</span>
+                        </div>
+                        <Badge variant={competitive ? "warning" : "default"}>
+                          {competitive ? "kompetitif" : "pelamar / kuota"}
+                        </Badge>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            competitive ? "bg-warning" : "bg-primary"
+                          )}
+                          style={{ width: `${fill}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--border)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${fill}%`,
-                          background: competitive
-                            ? "var(--warn)"
-                            : "var(--accent)",
-                        }}
-                      />
-                    </div>
-                    <Badge
-                      variant={competitive ? "warn" : "default"}
-                      className="mt-1">
-                      {competitive ? "kompetitif" : "pelamar / kuota"}
-                    </Badge>
-                  </div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+
+          {totalPages > 1 && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                Sebelumnya
+              </Button>
+
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter(
+                    (p) =>
+                      p === 1 || p === totalPages || Math.abs(p - safePage) <= 1
+                  )
+                  .map((p, i, arr) => (
+                    <span
+                      key={p}
+                      className="flex items-center gap-1">
+                      {i > 0 && arr[i - 1] !== p - 1 && (
+                        <span className="px-1 text-muted-foreground/70">…</span>
+                      )}
+                      <Button
+                        variant={p === safePage ? "default" : "outline"}
+                        size="icon-sm"
+                        onClick={() => setPage(p)}>
+                        {p}
+                      </Button>
+                    </span>
+                  ))}
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                Berikutnya
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
