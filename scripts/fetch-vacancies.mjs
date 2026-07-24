@@ -76,6 +76,8 @@ async function main() {
     }
   }
 
+  const fetchedAt = new Date().toISOString();
+
   await mkdir(DATA_DIR, { recursive: true });
   await writeFile(
     path.join(DATA_DIR, "all-vacancies.json"),
@@ -85,8 +87,16 @@ async function main() {
     path.join(DATA_DIR, "si-vacancies.json"),
     JSON.stringify(si, null, 2)
   );
+  await writeFile(
+    path.join(DATA_DIR, "meta.json"),
+    JSON.stringify(
+      { fetched_at: fetchedAt, total_all: all.length, total_si: si.length },
+      null,
+      2
+    )
+  );
 
-  console.log(`Selesai. Total: ${all.length}, Sistem Informasi: ${si.length}`);
+  console.log(`Selesai. Total: ${all.length}, Sistem Informasi: ${si.length}, fetched_at: ${fetchedAt}`);
 }
 
 main().catch((err) => {

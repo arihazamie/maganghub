@@ -1,18 +1,33 @@
-import { getSistemInformasiVacancies } from "@/lib/kemnaker";
+import {
+  getAllVacancies,
+  getSistemInformasiVacancies,
+  getFetchMeta,
+} from "@/lib/kemnaker";
+import { computeStats } from "@/lib/stats";
 import VacancyExplorer from "@/components/VacancyExplorer";
-import { Card } from "@/components/ui/card";
+import StatsPanel from "@/components/StatsPanel";
+
+function formatWaktuFetch(iso: string) {
+  return new Date(iso).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+    timeZoneName: "short",
+  });
+}
 
 export default async function Home() {
-  const vacancies = await getSistemInformasiVacancies();
-  const totalKuota = vacancies.reduce(
-    (sum, v) => sum + (v.quantity_needed || 0),
-    0
-  );
-  const totalPelamar = vacancies.reduce(
-    (sum, v) => sum + (v.total_applications || 0),
-    0
-  );
-  const kotaCount = new Set(vacancies.map((v) => v.city?.id)).size;
+  const [allVacancies, siVacancies, meta] = await Promise.all([
+    getAllVacancies(),
+    getSistemInformasiVacancies(),
+    getFetchMeta(),
+  ]);
+
+  const allStats = computeStats(allVacancies);
+  const siStats = computeStats(siVacancies);
 
   return (
     <main className="mx-auto w-full max-w-[1600px] px-6 pt-14 pb-20 lg:px-10">
@@ -22,43 +37,25 @@ export default async function Home() {
             className="live-dot size-1.5 rounded-full bg-primary"
             aria-hidden="true"
           />
-          Data diperbarui otomatis tiap 15 menit
+          {meta
+            ? `Data diambil terakhir: ${formatWaktuFetch(meta.fetched_at)}`
+            : "Data diperbarui otomatis tiap 15 menit"}
         </div>
         <h1 className="mb-3 text-[clamp(28px,4vw,38px)] font-bold">
-          Lowongan Magang Sistem Informasi
+          MHub Tracker
         </h1>
         <p className="mb-8 max-w-[56ch] text-muted-foreground">
           Ditarik langsung dari MagangHub Kemnaker RI, digabung dari semua
           variasi penulisan nama program studi.
         </p>
-
-        <div className="grid grid-cols-2 gap-3 mt-4 sm:grid-cols-4">
-          <Card className="p-4 text-center">
-            <div className="text-2xl font-semibold font-mono">
-              {vacancies.length}
-            </div>
-            <div className="text-xs text-muted-foreground">lowongan aktif</div>
-          </Card>
-          <Card className="p-4 text-center">
-            <div className="text-2xl font-semibold font-mono">{totalKuota}</div>
-            <div className="text-xs text-muted-foreground">
-              total kuota peserta
-            </div>
-          </Card>
-          <Card className="p-4 text-center">
-            <div className="text-2xl font-semibold font-mono">
-              {totalPelamar}
-            </div>
-            <div className="text-xs text-muted-foreground">total pelamar</div>
-          </Card>
-          <Card className="p-4 text-center">
-            <div className="text-2xl font-semibold font-mono">{kotaCount}</div>
-            <div className="text-xs text-muted-foreground">kota/kabupaten</div>
-          </Card>
-        </div>
       </header>
 
-      <VacancyExplorer vacancies={vacancies} />
+      <StatsPanel
+        allStats={allStats}
+        siStats={siStats}
+      />
+
+      <VacancyExplorer vacancies={siVacancies} />
 
       <footer className="mt-12 border-t border-border pt-5 text-[13px] text-muted-foreground">
         Sumber data:{" "}

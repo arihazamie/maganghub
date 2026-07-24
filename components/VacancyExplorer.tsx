@@ -15,7 +15,14 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { Star, Moon, Sun, SlidersHorizontal, Download } from "lucide-react";
+import {
+  Star,
+  Moon,
+  Sun,
+  SlidersHorizontal,
+  Download,
+  ExternalLink,
+} from "lucide-react";
 
 type SortKey = "terbaru" | "kuota" | "sepi" | "organisasi";
 type VacancyStatusFilter = "semua" | "terbuka" | "kompetitif";
@@ -44,13 +51,35 @@ const STATUS_KEY = "maganghub:app-status";
 const THEME_KEY = "maganghub:theme";
 const FILTER_KEY = "maganghub:filters";
 
-function timeAgo(iso: string, now: number): string {
-  const diffMs = now - new Date(iso).getTime();
-  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  if (days <= 0) return "hari ini";
-  if (days === 1) return "kemarin";
-  if (days < 30) return `${days} hari lalu`;
-  return `${Math.floor(days / 30)} bulan lalu`;
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function vacancyUrl(v: Vacancy): string {
+  const slug = slugify(v.position_name);
+  return `https://maganghub.kemnaker.go.id/magang-nasional/lowongan/${slug}-${v.id}`;
+}
+
+// Data tidak menyertakan nama provinsi langsung (province_name selalu null),
+// tapi alamat lengkap yang di-geocode punya format konsisten:
+// "..., <Kota/Kab>, <Provinsi> <kode pos>, Indonesia" -- jadi provinsi
+// diambil dari situ.
+function extractProvince(address?: string): string {
+  if (!address) return "Tidak diketahui";
+  const parts = address
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "Tidak diketahui";
+  let idx = parts.length - 1;
+  if (parts[idx].toLowerCase() === "indonesia") idx -= 1;
+  const seg = parts[idx];
+  if (!seg) return "Tidak diketahui";
+  return seg.replace(/\s*\d{4,6}$/, "").trim() || "Tidak diketahui";
 }
 
 function downloadCSV(
@@ -81,6 +110,7 @@ const DEFAULT_FILTERS = {
   vacancyStatus: "semua" as VacancyStatusFilter,
   appStatusFilter: "semua" as AppStatusFilter,
   cities: [] as string[],
+  provinces: [] as string[],
   minKuota: "",
   maxKuota: "",
   maxHariLalu: "",
@@ -101,6 +131,9 @@ export default function VacancyExplorer({
     DEFAULT_FILTERS.appStatusFilter
   );
   const [cities, setCities] = useState<string[]>(DEFAULT_FILTERS.cities);
+  const [provinces, setProvinces] = useState<string[]>(
+    DEFAULT_FILTERS.provinces
+  );
   const [minKuota, setMinKuota] = useState(DEFAULT_FILTERS.minKuota);
   const [maxKuota, setMaxKuota] = useState(DEFAULT_FILTERS.maxKuota);
   const [maxHariLalu, setMaxHariLalu] = useState(DEFAULT_FILTERS.maxHariLalu);
@@ -108,6 +141,8 @@ export default function VacancyExplorer({
     DEFAULT_FILTERS.favoritesOnly
   );
   const [showFilters, setShowFilters] = useState(false);
+  const [cityQuery, setCityQuery] = useState("");
+  const [provinceQuery, setProvinceQuery] = useState("");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
 
@@ -156,6 +191,7 @@ export default function VacancyExplorer({
           if (f.vacancyStatus) setVacancyStatus(f.vacancyStatus);
           if (f.appStatusFilter) setAppStatusFilter(f.appStatusFilter);
           if (Array.isArray(f.cities)) setCities(f.cities);
+          if (Array.isArray(f.provinces)) setProvinces(f.provinces);
           if (typeof f.minKuota === "string") setMinKuota(f.minKuota);
           if (typeof f.maxKuota === "string") setMaxKuota(f.maxKuota);
           if (typeof f.maxHariLalu === "string") setMaxHariLalu(f.maxHariLalu);
@@ -200,6 +236,7 @@ export default function VacancyExplorer({
         vacancyStatus,
         appStatusFilter,
         cities,
+        provinces,
         minKuota,
         maxKuota,
         maxHariLalu,
@@ -211,6 +248,7 @@ export default function VacancyExplorer({
     vacancyStatus,
     appStatusFilter,
     cities,
+    provinces,
     minKuota,
     maxKuota,
     maxHariLalu,
@@ -218,16 +256,62 @@ export default function VacancyExplorer({
     hydrated,
   ]);
 
+  const provinsiOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    vacancies.forEach((v) => {
+      const name = extractProvince(v.address);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [vacancies]);
+
+  const visibleProvinsiOptions = useMemo(() => {
+    const q = provinceQuery.trim().toLowerCase();
+    const filtered = q
+      ? provinsiOptions.filter((o) => o.name.toLowerCase().includes(q))
+      : provinsiOptions;
+    const selected = provinsiOptions.filter(
+      (o) => provinces.includes(o.name) && !filtered.includes(o)
+    );
+    return [...selected, ...filtered];
+  }, [provinsiOptions, provinceQuery, provinces]);
+
+  function toggleProvince(name: string) {
+    setProvinces((prev) =>
+      prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]
+    );
+  }
+
   const kotaOptions = useMemo(() => {
     const counts = new Map<string, number>();
     vacancies.forEach((v) => {
+      if (
+        provinces.length > 0 &&
+        !provinces.includes(extractProvince(v.address))
+      )
+        return;
       const name = v.city?.name;
       if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
     });
     return Array.from(counts.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([name, count]) => ({ name, count }));
-  }, [vacancies]);
+  }, [vacancies, provinces]);
+
+  const visibleKotaOptions = useMemo(() => {
+    const q = cityQuery.trim().toLowerCase();
+    const filtered = q
+      ? kotaOptions.filter((o) => o.name.toLowerCase().includes(q))
+      : kotaOptions;
+    // Kota yang sudah dicentang tetap tampil di atas walau tidak cocok pencarian,
+    // supaya gampang di-uncheck lagi tanpa harus hapus kata kunci dulu.
+    const selected = kotaOptions.filter(
+      (o) => cities.includes(o.name) && !filtered.includes(o)
+    );
+    return [...selected, ...filtered];
+  }, [kotaOptions, cityQuery, cities]);
 
   function toggleCity(name: string) {
     setCities((prev) =>
@@ -259,6 +343,7 @@ export default function VacancyExplorer({
     vacancyStatus !== "semua",
     appStatusFilter !== "semua",
     cities.length > 0,
+    provinces.length > 0,
     minKuota !== "",
     maxKuota !== "",
     maxHariLalu !== "",
@@ -269,10 +354,13 @@ export default function VacancyExplorer({
     setVacancyStatus(DEFAULT_FILTERS.vacancyStatus);
     setAppStatusFilter(DEFAULT_FILTERS.appStatusFilter);
     setCities(DEFAULT_FILTERS.cities);
+    setProvinces(DEFAULT_FILTERS.provinces);
     setMinKuota(DEFAULT_FILTERS.minKuota);
     setMaxKuota(DEFAULT_FILTERS.maxKuota);
     setMaxHariLalu(DEFAULT_FILTERS.maxHariLalu);
     setFavoritesOnly(DEFAULT_FILTERS.favoritesOnly);
+    setCityQuery("");
+    setProvinceQuery("");
   }
 
   const filtered = useMemo(() => {
@@ -290,7 +378,8 @@ export default function VacancyExplorer({
         const hit =
           v.position_name?.toLowerCase().includes(q) ||
           v.organizer?.name?.toLowerCase().includes(q) ||
-          v.city?.name?.toLowerCase().includes(q);
+          v.city?.name?.toLowerCase().includes(q) ||
+          extractProvince(v.address).toLowerCase().includes(q);
         if (!hit) return false;
       }
       if (vacancyStatus === "terbuka" && ratio >= 1) return false;
@@ -299,6 +388,11 @@ export default function VacancyExplorer({
         return false;
       if (favoritesOnly && !favorites.has(v.id)) return false;
       if (cities.length > 0 && !cities.includes(v.city?.name ?? ""))
+        return false;
+      if (
+        provinces.length > 0 &&
+        !provinces.includes(extractProvince(v.address))
+      )
         return false;
       if (minK !== null && v.quantity_needed < minK) return false;
       if (maxK !== null && v.quantity_needed > maxK) return false;
@@ -341,6 +435,7 @@ export default function VacancyExplorer({
     favoritesOnly,
     favorites,
     cities,
+    provinces,
     minKuota,
     maxKuota,
     maxHariLalu,
@@ -582,22 +677,74 @@ export default function VacancyExplorer({
             </div>
 
             <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-              <label className="text-sm text-muted-foreground">
+              <label
+                htmlFor="f-provinsi-cari"
+                className="text-sm text-muted-foreground">
+                Provinsi ({provinces.length || "semua"})
+              </label>
+              <Input
+                id="f-provinsi-cari"
+                type="search"
+                placeholder="Cari provinsi…"
+                value={provinceQuery}
+                onChange={(e) => setProvinceQuery(e.target.value)}
+                className="mb-1"
+              />
+              <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
+                {visibleProvinsiOptions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Tidak ada provinsi yang cocok.
+                  </p>
+                ) : (
+                  visibleProvinsiOptions.map(({ name, count }) => (
+                    <label
+                      key={name}
+                      className="flex items-center gap-1.5 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={provinces.includes(name)}
+                        onCheckedChange={() => toggleProvince(name)}
+                      />
+                      <span>{name}</span>
+                      <span className="text-muted-foreground/70">{count}</span>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
+              <label
+                htmlFor="f-kota-cari"
+                className="text-sm text-muted-foreground">
                 Kota ({cities.length || "semua"})
               </label>
+              <Input
+                id="f-kota-cari"
+                type="search"
+                placeholder="Cari kota/kabupaten…"
+                value={cityQuery}
+                onChange={(e) => setCityQuery(e.target.value)}
+                className="mb-1"
+              />
               <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
-                {kotaOptions.map(({ name, count }) => (
-                  <label
-                    key={name}
-                    className="flex items-center gap-1.5 text-sm cursor-pointer">
-                    <Checkbox
-                      checked={cities.includes(name)}
-                      onCheckedChange={() => toggleCity(name)}
-                    />
-                    <span>{name}</span>
-                    <span className="text-muted-foreground/70">{count}</span>
-                  </label>
-                ))}
+                {visibleKotaOptions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Tidak ada kota yang cocok.
+                  </p>
+                ) : (
+                  visibleKotaOptions.map(({ name, count }) => (
+                    <label
+                      key={name}
+                      className="flex items-center gap-1.5 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={cities.includes(name)}
+                        onCheckedChange={() => toggleCity(name)}
+                      />
+                      <span>{name}</span>
+                      <span className="text-muted-foreground/70">{count}</span>
+                    </label>
+                  ))
+                )}
               </div>
             </div>
           </CardContent>
@@ -670,7 +817,6 @@ export default function VacancyExplorer({
                   : 0;
               const fill = Math.min(ratio, 1) * 100;
               const competitive = ratio >= 1;
-              const appStatus: AppStatus = statusMap[v.id] ?? "belum";
               const isFav = favorites.has(v.id);
               return (
                 <li key={v.id}>
@@ -693,45 +839,38 @@ export default function VacancyExplorer({
                     </Button>
 
                     <div className="pr-8">
-                      <h3 className="font-semibold leading-snug line-clamp-2">
+                      <h3 className="text-lg font-bold leading-snug line-clamp-2">
                         {v.position_name}
                       </h3>
                       <p className="text-sm text-muted-foreground line-clamp-1">
                         {v.organizer?.name}
                       </p>
                       <p className="text-sm text-muted-foreground/70">
-                        {v.city?.name} · {timeAgo(v.published_at, now)}
+                        {v.city?.name}
                       </p>
                     </div>
 
-                    <Select
-                      value={appStatus}
-                      onValueChange={(s) => setAppStatus(v.id, s as AppStatus)}>
-                      <SelectTrigger
-                        className="h-7 w-fit text-xs"
-                        aria-label="Status lamaran">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STATUS_ORDER.map((s) => (
-                          <SelectItem
-                            key={s}
-                            value={s}>
-                            {STATUS_LABELS[s]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-
                     <div className="mt-auto border-t border-border pt-3">
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <div className="flex items-baseline gap-1 font-mono text-sm">
-                          <span>{v.total_applications}</span>
-                          <span className="text-muted-foreground/70">/</span>
-                          <span>{v.quantity_needed}</span>
+                        <div className="flex items-baseline gap-2.5 text-xs">
+                          <span className="font-mono text-sm">
+                            <span className="font-semibold">
+                              {v.total_applications}
+                            </span>{" "}
+                            <span className="text-muted-foreground">
+                              pelamar
+                            </span>
+                          </span>
+                          <span className="text-muted-foreground/40">·</span>
+                          <span className="font-mono text-sm">
+                            <span className="font-semibold">
+                              {v.quantity_needed}
+                            </span>{" "}
+                            <span className="text-muted-foreground">kuota</span>
+                          </span>
                         </div>
                         <Badge variant={competitive ? "warning" : "default"}>
-                          {competitive ? "kompetitif" : "pelamar / kuota"}
+                          {competitive ? "kompetitif" : "masih terbuka"}
                         </Badge>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
@@ -744,6 +883,19 @@ export default function VacancyExplorer({
                         />
                       </div>
                     </div>
+
+                    <Button
+                      className="w-full"
+                      render={
+                        <a
+                          href={vacancyUrl(v)}
+                          target="_blank"
+                          rel="noreferrer"
+                        />
+                      }>
+                      Lamar di MagangHub
+                      <ExternalLink data-icon="inline-end" />
+                    </Button>
                   </Card>
                 </li>
               );

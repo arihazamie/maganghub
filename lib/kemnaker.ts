@@ -36,3 +36,18 @@ export async function getAllVacancies(): Promise<Vacancy[]> {
 export async function getSistemInformasiVacancies(): Promise<Vacancy[]> {
   return readJson("si-vacancies.json");
 }
+
+export type FetchMeta = {
+  fetched_at: string;
+  total_all: number;
+  total_si: number;
+};
+
+export async function getFetchMeta(): Promise<FetchMeta | null> {
+  try {
+    const raw = await readFile(path.join(DATA_DIR, "meta.json"), "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
