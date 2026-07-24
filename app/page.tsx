@@ -1,5 +1,6 @@
 import { getSistemInformasiVacancies } from "@/lib/kemnaker";
 import VacancyExplorer from "@/components/VacancyExplorer";
+import { Card } from "@/components/ui/card";
 
 export const revalidate = 900;
 
@@ -27,19 +28,27 @@ export default async function Home() {
           variasi penulisan nama program studi.
         </p>
 
-        <div className="stat-row">
-          <div className="stat-block">
-            <span className="stat-value mono">{vacancies.length}</span>
-            <span className="stat-caption">lowongan aktif</span>
-          </div>
-          <div className="stat-block">
-            <span className="stat-value mono">{totalKuota}</span>
-            <span className="stat-caption">total kuota peserta</span>
-          </div>
-          <div className="stat-block">
-            <span className="stat-value mono">{kotaCount}</span>
-            <span className="stat-caption">kota/kabupaten</span>
-          </div>
+        <div className="grid grid-cols-3 gap-3 mt-4">
+          <Card className="p-4 text-center">
+            <div className="text-2xl font-semibold font-mono">
+              {vacancies.length}
+            </div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              lowongan aktif
+            </div>
+          </Card>
+          <Card className="p-4 text-center">
+            <div className="text-2xl font-semibold font-mono">{totalKuota}</div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              total kuota peserta
+            </div>
+          </Card>
+          <Card className="p-4 text-center">
+            <div className="text-2xl font-semibold font-mono">{kotaCount}</div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              kota/kabupaten
+            </div>
+          </Card>
         </div>
       </header>
 

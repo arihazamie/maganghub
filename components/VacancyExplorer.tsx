@@ -2,6 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Vacancy } from "@/lib/kemnaker";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { Star, Moon, Sun, SlidersHorizontal, Download } from "lucide-react";
 
 type SortKey = "terbaru" | "kuota" | "sepi" | "organisasi";
 type VacancyStatusFilter = "semua" | "terbuka" | "kompetitif";
@@ -366,203 +379,250 @@ export default function VacancyExplorer({
 
   return (
     <div>
-      <div className="controls">
-        <input
+      <div className="flex items-center gap-2 mb-4">
+        <Input
           type="text"
           placeholder="Cari posisi, perusahaan, atau kota…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="search-input"
+          className="flex-1"
         />
-        <button
-          className={showFilters ? "filter-toggle active" : "filter-toggle"}
+        <Button
+          variant={showFilters ? "default" : "outline"}
           onClick={() => setShowFilters((s) => !s)}>
+          <SlidersHorizontal />
           Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-        </button>
-        <button
-          className="icon-toggle"
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
           title={theme === "dark" ? "Mode terang" : "Mode gelap"}
           aria-label="Ganti tema"
           onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
-          {theme === "dark" ? "☀️" : "🌙"}
-        </button>
+          {theme === "dark" ? <Sun /> : <Moon />}
+        </Button>
       </div>
 
       {tracked.length > 0 && (
-        <div className="tracked-summary mono">
-          <span className="tracked-label">Lamaran saya:</span>
+        <div className="flex flex-wrap items-center gap-2 mb-4 text-sm">
+          <span className="text-[var(--ink-muted)]">Lamaran saya:</span>
           {STATUS_ORDER.filter((s) => s !== "belum" && trackedSummary[s]).map(
             (s) => (
-              <span
+              <Badge
                 key={s}
-                className={`status-pill status-${s}`}>
+                variant={
+                  s === "diterima"
+                    ? "success"
+                    : s === "ditolak"
+                    ? "danger"
+                    : s === "wawancara"
+                    ? "warn"
+                    : "info"
+                }>
                 {trackedSummary[s]} {STATUS_LABELS[s].toLowerCase()}
-              </span>
+              </Badge>
             )
           )}
-          <button
-            className="export-link"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={exportTracked}>
+            <Download />
             Ekspor CSV
-          </button>
+          </Button>
         </div>
       )}
 
       {showFilters && (
-        <div className="filter-panel">
-          <div className="filter-field">
-            <label htmlFor="f-status">Status lowongan</label>
-            <select
-              id="f-status"
-              value={vacancyStatus}
-              onChange={(e) =>
-                setVacancyStatus(e.target.value as VacancyStatusFilter)
-              }>
-              <option value="semua">Semua</option>
-              <option value="terbuka">Masih terbuka</option>
-              <option value="kompetitif">Kompetitif (pelamar ≥ kuota)</option>
-            </select>
-          </div>
-
-          <div className="filter-field">
-            <label htmlFor="f-appstatus">Status lamaran saya</label>
-            <select
-              id="f-appstatus"
-              value={appStatusFilter}
-              onChange={(e) =>
-                setAppStatusFilter(e.target.value as AppStatusFilter)
-              }>
-              <option value="semua">Semua</option>
-              {STATUS_ORDER.map((s) => (
-                <option
-                  key={s}
-                  value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="filter-field">
-            <label htmlFor="f-kuota-min">Kuota minimum</label>
-            <input
-              id="f-kuota-min"
-              type="number"
-              min={0}
-              placeholder="misal 5"
-              value={minKuota}
-              onChange={(e) => setMinKuota(e.target.value)}
-            />
-          </div>
-
-          <div className="filter-field">
-            <label htmlFor="f-kuota-max">Kuota maksimum</label>
-            <input
-              id="f-kuota-max"
-              type="number"
-              min={0}
-              placeholder="misal 20"
-              value={maxKuota}
-              onChange={(e) => setMaxKuota(e.target.value)}
-            />
-          </div>
-
-          <div className="filter-field">
-            <label htmlFor="f-hari">Diposting dalam</label>
-            <select
-              id="f-hari"
-              value={maxHariLalu}
-              onChange={(e) => setMaxHariLalu(e.target.value)}>
-              <option value="">Kapan saja</option>
-              <option value="1">24 jam terakhir</option>
-              <option value="7">7 hari terakhir</option>
-              <option value="30">30 hari terakhir</option>
-            </select>
-          </div>
-
-          <div className="filter-field">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={favoritesOnly}
-                onChange={(e) => setFavoritesOnly(e.target.checked)}
-              />
-              Hanya favorit ⭐
-            </label>
-          </div>
-
-          <div className="filter-field filter-field-wide">
-            <label>Kota ({cities.length || "semua"})</label>
-            <div className="city-checklist">
-              {kotaOptions.map(({ name, count }) => (
-                <label
-                  key={name}
-                  className="city-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={cities.includes(name)}
-                    onChange={() => toggleCity(name)}
-                  />
-                  <span>{name}</span>
-                  <span className="city-count mono">{count}</span>
-                </label>
-              ))}
+        <Card className="mb-4">
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="f-status"
+                className="text-sm text-[var(--ink-muted)]">
+                Status lowongan
+              </label>
+              <Select
+                value={vacancyStatus}
+                onValueChange={(v) =>
+                  setVacancyStatus(v as VacancyStatusFilter)
+                }>
+                <SelectTrigger id="f-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="semua">Semua</SelectItem>
+                  <SelectItem value="terbuka">Masih terbuka</SelectItem>
+                  <SelectItem value="kompetitif">
+                    Kompetitif (pelamar ≥ kuota)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </div>
 
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="f-appstatus"
+                className="text-sm text-[var(--ink-muted)]">
+                Status lamaran saya
+              </label>
+              <Select
+                value={appStatusFilter}
+                onValueChange={(v) => setAppStatusFilter(v as AppStatusFilter)}>
+                <SelectTrigger id="f-appstatus">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="semua">Semua</SelectItem>
+                  {STATUS_ORDER.map((s) => (
+                    <SelectItem
+                      key={s}
+                      value={s}>
+                      {STATUS_LABELS[s]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="f-kuota-min"
+                className="text-sm text-[var(--ink-muted)]">
+                Kuota minimum
+              </label>
+              <Input
+                id="f-kuota-min"
+                type="number"
+                min={0}
+                placeholder="misal 5"
+                value={minKuota}
+                onChange={(e) => setMinKuota(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="f-kuota-max"
+                className="text-sm text-[var(--ink-muted)]">
+                Kuota maksimum
+              </label>
+              <Input
+                id="f-kuota-max"
+                type="number"
+                min={0}
+                placeholder="misal 20"
+                value={maxKuota}
+                onChange={(e) => setMaxKuota(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="f-hari"
+                className="text-sm text-[var(--ink-muted)]">
+                Diposting dalam
+              </label>
+              <Select
+                value={maxHariLalu || "any"}
+                onValueChange={(v) => setMaxHariLalu(v === "any" ? "" : v)}>
+                <SelectTrigger id="f-hari">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Kapan saja</SelectItem>
+                  <SelectItem value="1">24 jam terakhir</SelectItem>
+                  <SelectItem value="7">7 hari terakhir</SelectItem>
+                  <SelectItem value="30">30 hari terakhir</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-end">
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox
+                  checked={favoritesOnly}
+                  onCheckedChange={(c) => setFavoritesOnly(c === true)}
+                />
+                Hanya favorit ⭐
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
+              <label className="text-sm text-[var(--ink-muted)]">
+                Kota ({cities.length || "semua"})
+              </label>
+              <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
+                {kotaOptions.map(({ name, count }) => (
+                  <label
+                    key={name}
+                    className="flex items-center gap-1.5 text-sm cursor-pointer">
+                    <Checkbox
+                      checked={cities.includes(name)}
+                      onCheckedChange={() => toggleCity(name)}
+                    />
+                    <span>{name}</span>
+                    <span className="text-[var(--ink-faint)]">{count}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </CardContent>
           {activeFilterCount > 0 && (
-            <button
-              className="filter-reset"
-              onClick={resetFilters}>
-              Reset filter
-            </button>
+            <CardFooter>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={resetFilters}>
+                Reset filter
+              </Button>
+            </CardFooter>
           )}
-        </div>
+        </Card>
       )}
 
       <div
-        className="sort-group"
+        className="flex flex-wrap gap-2 mb-3"
         role="group"
         aria-label="Urutkan">
-        <button
-          className={sort === "terbaru" ? "sort-btn active" : "sort-btn"}
-          onClick={() => setSort("terbaru")}>
-          Terbaru
-        </button>
-        <button
-          className={sort === "kuota" ? "sort-btn active" : "sort-btn"}
-          onClick={() => setSort("kuota")}>
-          Kuota terbesar
-        </button>
-        <button
-          className={sort === "sepi" ? "sort-btn active" : "sort-btn"}
-          onClick={() => setSort("sepi")}>
-          Paling sepi peminat
-        </button>
-        <button
-          className={sort === "organisasi" ? "sort-btn active" : "sort-btn"}
-          onClick={() => setSort("organisasi")}>
-          Nama perusahaan
-        </button>
+        {(
+          [
+            ["terbaru", "Terbaru"],
+            ["kuota", "Kuota terbesar"],
+            ["sepi", "Paling sepi peminat"],
+            ["organisasi", "Nama perusahaan"],
+          ] as [SortKey, string][]
+        ).map(([key, label]) => (
+          <Button
+            key={key}
+            size="sm"
+            variant={sort === key ? "default" : "outline"}
+            onClick={() => setSort(key)}>
+            {label}
+          </Button>
+        ))}
       </div>
 
-      <p className="result-count mono">
+      <p className="text-sm text-[var(--ink-muted)] mb-3">
         {filtered.length} dari {vacancies.length} lowongan
       </p>
 
       {filtered.length === 0 ? (
-        <div className="empty-state">
-          <p>Tidak ada lowongan yang cocok dengan filter ini.</p>
+        <Card className="p-8 text-center">
+          <p className="text-[var(--ink-muted)] mb-3">
+            Tidak ada lowongan yang cocok dengan filter ini.
+          </p>
           {activeFilterCount > 0 && (
-            <button
-              className="filter-reset"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={resetFilters}>
               Reset filter
-            </button>
+            </Button>
           )}
-        </div>
+        </Card>
       ) : (
-        <ul className="vacancy-list">
+        <ul className="flex flex-col gap-3">
           {filtered.map((v) => {
             const ratio =
               v.quantity_needed > 0
@@ -573,60 +633,77 @@ export default function VacancyExplorer({
             const appStatus: AppStatus = statusMap[v.id] ?? "belum";
             const isFav = favorites.has(v.id);
             return (
-              <li
-                key={v.id}
-                className="vacancy-card">
-                <button
-                  className={isFav ? "fav-btn active" : "fav-btn"}
-                  aria-label={isFav ? "Hapus dari favorit" : "Tambah favorit"}
-                  onClick={() => toggleFavorite(v.id)}>
-                  {isFav ? "★" : "☆"}
-                </button>
-
-                <div className="vacancy-main">
-                  <h3 className="vacancy-title">{v.position_name}</h3>
-                  <p className="vacancy-org">{v.organizer?.name}</p>
-                  <p className="vacancy-meta">
-                    {v.city?.name} · {timeAgo(v.published_at, now)}
-                  </p>
-                  <select
-                    className={`status-select status-${appStatus}`}
-                    value={appStatus}
-                    onChange={(e) =>
-                      setAppStatus(v.id, e.target.value as AppStatus)
-                    }
-                    aria-label="Status lamaran">
-                    {STATUS_ORDER.map((s) => (
-                      <option
-                        key={s}
-                        value={s}>
-                        {STATUS_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="vacancy-stats">
-                  <div className="stat-numbers mono">
-                    <span>{v.total_applications}</span>
-                    <span className="stat-sep">/</span>
-                    <span>{v.quantity_needed}</span>
-                  </div>
-                  <div className="stat-bar-track">
-                    <div
-                      className="stat-bar-fill"
-                      style={{
-                        width: `${fill}%`,
-                        background: competitive
-                          ? "var(--warn)"
-                          : "var(--accent)",
-                      }}
+              <li key={v.id}>
+                <Card className="relative p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-2 right-2"
+                    aria-label={isFav ? "Hapus dari favorit" : "Tambah favorit"}
+                    onClick={() => toggleFavorite(v.id)}>
+                    <Star
+                      className={
+                        isFav
+                          ? "fill-[var(--warn)] text-[var(--warn)]"
+                          : "text-[var(--ink-faint)]"
+                      }
                     />
+                  </Button>
+
+                  <div className="flex-1 min-w-0 pr-8">
+                    <h3 className="font-semibold leading-snug">
+                      {v.position_name}
+                    </h3>
+                    <p className="text-sm text-[var(--ink-muted)]">
+                      {v.organizer?.name}
+                    </p>
+                    <p className="text-sm text-[var(--ink-faint)] mb-2">
+                      {v.city?.name} · {timeAgo(v.published_at, now)}
+                    </p>
+                    <Select
+                      value={appStatus}
+                      onValueChange={(s) => setAppStatus(v.id, s as AppStatus)}>
+                      <SelectTrigger
+                        className="w-fit h-7 text-xs"
+                        aria-label="Status lamaran">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_ORDER.map((s) => (
+                          <SelectItem
+                            key={s}
+                            value={s}>
+                            {STATUS_LABELS[s]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <span className="stat-label">
-                    {competitive ? "kompetitif" : "pelamar / kuota"}
-                  </span>
-                </div>
+
+                  <div className="sm:w-40 shrink-0">
+                    <div className="flex items-baseline gap-1 font-mono text-sm mb-1">
+                      <span>{v.total_applications}</span>
+                      <span className="text-[var(--ink-faint)]">/</span>
+                      <span>{v.quantity_needed}</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[var(--border)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${fill}%`,
+                          background: competitive
+                            ? "var(--warn)"
+                            : "var(--accent)",
+                        }}
+                      />
+                    </div>
+                    <Badge
+                      variant={competitive ? "warn" : "default"}
+                      className="mt-1">
+                      {competitive ? "kompetitif" : "pelamar / kuota"}
+                    </Badge>
+                  </div>
+                </Card>
               </li>
             );
           })}

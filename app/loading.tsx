@@ -1,3 +1,6 @@
+import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
+
 export default function Loading() {
   return (
     <main
@@ -7,55 +10,54 @@ export default function Loading() {
       <span className="sr-only">Memuat lowongan…</span>
 
       <header className="header">
-        <div className="skel skel-eyebrow" />
-        <div className="skel skel-title" />
-        <div className="skel skel-subtitle" />
-        <div className="skel skel-subtitle skel-subtitle-short" />
+        <Skeleton className="h-4 w-40 mb-3" />
+        <Skeleton className="h-9 w-3/4 mb-2" />
+        <Skeleton className="h-4 w-full mb-1" />
+        <Skeleton className="h-4 w-2/3 mb-4" />
 
-        <div className="stat-row">
+        <div className="grid grid-cols-3 gap-3 mt-4">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              className="stat-block"
-              key={i}>
-              <div className="skel skel-stat-value" />
-              <div className="skel skel-stat-caption" />
-            </div>
+            <Card
+              key={i}
+              className="p-4 flex flex-col items-center gap-2">
+              <Skeleton className="h-7 w-12" />
+              <Skeleton className="h-3 w-20" />
+            </Card>
           ))}
         </div>
       </header>
 
-      <div className="controls">
-        <div className="skel skel-search" />
-        <div className="skel skel-filter-btn" />
-        <div className="skel skel-icon-btn" />
+      <div className="flex items-center gap-2 my-4">
+        <Skeleton className="h-9 flex-1" />
+        <Skeleton className="h-9 w-24" />
+        <Skeleton className="h-9 w-9" />
       </div>
 
-      <div className="sort-group">
+      <div className="flex gap-2 mb-3">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div
-            className="skel skel-sort-btn"
+          <Skeleton
             key={i}
+            className="h-8 w-24"
           />
         ))}
       </div>
 
-      <div className="skel skel-result-count" />
+      <Skeleton className="h-4 w-40 mb-3" />
 
-      <ul className="vacancy-list">
+      <ul className="flex flex-col gap-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <li
-            className="vacancy-card"
-            key={i}>
-            <div className="skel skel-fav-btn" />
-            <div className="vacancy-main skel-main">
-              <div className="skel skel-card-title" />
-              <div className="skel skel-card-org" />
-              <div className="skel skel-card-meta" />
-            </div>
-            <div className="vacancy-stats skel-stats">
-              <div className="skel skel-card-numbers" />
-              <div className="skel skel-card-bar" />
-            </div>
+          <li key={i}>
+            <Card className="p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-4 w-1/3" />
+              </div>
+              <div className="sm:w-40 space-y-2">
+                <Skeleton className="h-4 w-16" />
+                <Skeleton className="h-1.5 w-full" />
+              </div>
+            </Card>
           </li>
         ))}
       </ul>

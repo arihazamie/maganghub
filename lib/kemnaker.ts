@@ -2,8 +2,6 @@
 // Tiap fetch pakai revalidate 900s (15 menit) -- Next.js cache otomatis,
 // gak perlu cron/DB terpisah. Simple dulu, optimize nanti kalo scale gede.
 
-import { unstable_cache } from "next/cache";
-
 const BASE_URL =
   "https://api.kemnaker.go.id/maganghub/vacancy/v2/vacancies/published";
 const PER_PAGE = 100;
@@ -77,7 +75,7 @@ async function fetchPageWithRetry(
   return null;
 }
 
-const CONCURRENCY = 3; // jaga server, jangan naikin sembarangan
+const CONCURRENCY = 8; // tiap page fetch udah kena Next data cache sendiri
 
 async function fetchAllPages(
   lastPage: number,
@@ -100,24 +98,18 @@ async function fetchAllPages(
 }
 
 export async function getSistemInformasiVacancies(): Promise<Vacancy[]> {
-  return unstable_cache(
-    async () => {
-      const first = await fetchPage(1);
-      const lastPage = first.meta.last_page;
+  const first = await fetchPage(1);
+  const lastPage = first.meta.last_page;
 
-      const allVacancies = await fetchAllPages(lastPage, first.data);
+  const allVacancies = await fetchAllPages(lastPage, first.data);
 
-      const seen = new Set<string>();
-      const filtered: Vacancy[] = [];
-      for (const v of allVacancies) {
-        if (matchSistemInformasi(v) && !seen.has(v.id)) {
-          seen.add(v.id);
-          filtered.push(v);
-        }
-      }
-      return filtered;
-    },
-    ["sistem-informasi-vacancies"], // cache key
-    { revalidate: REVALIDATE_SECONDS, tags: ["vacancies"] }
-  )();
+  const seen = new Set<string>();
+  const filtered: Vacancy[] = [];
+  for (const v of allVacancies) {
+    if (matchSistemInformasi(v) && !seen.has(v.id)) {
+      seen.add(v.id);
+      filtered.push(v);
+    }
+  }
+  return filtered;
 }

@@ -1,5 +1,10 @@
-import { Space_Grotesk, Inter, IBM_Plex_Mono } from "next/font/google";
+import { Space_Grotesk, Inter, IBM_Plex_Mono, Geist, Noto_Sans } from "next/font/google";
 import "./globals.css";
+import { cn } from "@/lib/utils";
+
+const notoSansHeading = Noto_Sans({subsets:['latin'],variable:'--font-heading'});
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 const display = Space_Grotesk({
   subsets: ["latin"],
@@ -33,7 +38,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${display.variable} ${body.variable} ${mono.variable}`}>
+      className={cn(display.variable, body.variable, mono.variable, "font-sans", geist.variable, notoSansHeading.variable)}>
       <body>{children}</body>
     </html>
   );
