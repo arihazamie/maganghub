@@ -55,7 +55,7 @@ async function fetchPage(page: number): Promise<ApiResponse> {
 async function fetchPageWithRetry(
   page: number,
   retries = 3
-): Promise<ApiResponse> {
+): Promise<ApiResponse | null> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -66,7 +66,15 @@ async function fetchPageWithRetry(
         await new Promise((r) => setTimeout(r, attempt * 1000));
     }
   }
-  throw lastError;
+  // Kemnaker API kadang timeout (504) di satu halaman acak. Daripada
+  // gagalkan seluruh fetch (ratusan lowongan lain jadi ikut hilang),
+  // skip halaman ini saja dan lanjut. Data jadi sedikit tidak lengkap,
+  // tapi lebih baik daripada halaman putih total.
+  console.warn(
+    `Halaman ${page} dilewati setelah ${retries}x gagal:`,
+    lastError
+  );
+  return null;
 }
 
 const CONCURRENCY = 3; // jaga server, jangan naikin sembarangan
@@ -81,9 +89,11 @@ async function fetchAllPages(
   for (let i = 0; i < pages.length; i += CONCURRENCY) {
     const batch = pages.slice(i, i + CONCURRENCY);
     const batchResults = await Promise.all(
-      batch.map((page) => fetchPageWithRetry(page).then((r) => r.data))
+      batch.map((page) => fetchPageWithRetry(page))
     );
-    results.push(...batchResults);
+    for (const r of batchResults) {
+      if (r) results.push(r.data);
+    }
   }
 
   return [firstPageData, ...results].flat();
