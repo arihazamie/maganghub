@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Vacancy } from "@/lib/kemnaker";
+import { extractProvince } from "@/lib/locations";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,24 +63,6 @@ function slugify(text: string): string {
 function vacancyUrl(v: Vacancy): string {
   const slug = slugify(v.position_name);
   return `https://maganghub.kemnaker.go.id/magang-nasional/lowongan/${slug}-${v.id}`;
-}
-
-// Data tidak menyertakan nama provinsi langsung (province_name selalu null),
-// tapi alamat lengkap yang di-geocode punya format konsisten:
-// "..., <Kota/Kab>, <Provinsi> <kode pos>, Indonesia" -- jadi provinsi
-// diambil dari situ.
-function extractProvince(address?: string): string {
-  if (!address) return "Tidak diketahui";
-  const parts = address
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return "Tidak diketahui";
-  let idx = parts.length - 1;
-  if (parts[idx].toLowerCase() === "indonesia") idx -= 1;
-  const seg = parts[idx];
-  if (!seg) return "Tidak diketahui";
-  return seg.replace(/\s*\d{4,6}$/, "").trim() || "Tidak diketahui";
 }
 
 function downloadCSV(

@@ -1,6 +1,8 @@
 // Ambil semua lowongan dari API Kemnaker, simpan ke dua file JSON:
 // - data/all-vacancies.json  -> semua lowongan
 // - data/si-vacancies.json   -> filter jurusan Sistem Informasi
+//                                + lokasi (DKI Jakarta, Kota Tangerang,
+//                                Kota Tangerang Selatan, Kota Bekasi)
 //
 // Jalankan manual: node scripts/fetch-vacancies.mjs
 // Jalankan berkala: cron / GitHub Action tiap 15 menit.
@@ -15,6 +17,23 @@ const CONCURRENCY = 8;
 const TARGET_NORM = "sistem informasi";
 const DATA_DIR = path.join(process.cwd(), "data");
 
+// Kota administratif DKI Jakarta + kota tambahan di luar DKI. Harus tetap
+// sinkron dengan TARGET_CITY_NAMES di lib/locations.ts (dipakai kalau ada
+// script/tempat lain yang perlu filter sama).
+const TARGET_CITY_NAMES = new Set(
+  [
+    "Kota Adm. Jakarta Pusat",
+    "Kota Adm. Jakarta Utara",
+    "Kota Adm. Jakarta Barat",
+    "Kota Adm. Jakarta Selatan",
+    "Kota Adm. Jakarta Timur",
+    "Kabupaten Adm. Kepulauan Seribu",
+    "Kota Tangerang",
+    "Kota Tangerang Selatan",
+    "Kota Bekasi",
+  ].map((n) => n.trim().toLowerCase().replace(/\s+/g, " "))
+);
+
 function normalize(name) {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -22,6 +41,11 @@ function normalize(name) {
 function matchSistemInformasi(v) {
   const programs = [v.study_program, ...(v.study_programs || [])];
   return programs.some((p) => p && normalize(p.name) === TARGET_NORM);
+}
+
+function matchTargetLocation(v) {
+  const city = v.city?.name;
+  return !!city && TARGET_CITY_NAMES.has(normalize(city));
 }
 
 async function fetchPage(page) {
@@ -70,7 +94,11 @@ async function main() {
   const seen = new Set();
   const si = [];
   for (const v of all) {
-    if (matchSistemInformasi(v) && !seen.has(v.id)) {
+    if (
+      matchSistemInformasi(v) &&
+      matchTargetLocation(v) &&
+      !seen.has(v.id)
+    ) {
       seen.add(v.id);
       si.push(v);
     }
