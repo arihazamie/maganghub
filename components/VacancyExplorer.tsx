@@ -7,28 +7,13 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import {
-  Star,
-  Moon,
-  Sun,
-  SlidersHorizontal,
-  Download,
-  ExternalLink,
-} from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Star, Moon, Sun, Download, ExternalLink } from "lucide-react";
 
 type SortKey = "terbaru" | "kuota" | "sepi" | "organisasi";
-type VacancyStatusFilter = "semua" | "terbuka" | "kompetitif";
+
+const PELUANG_TINGGI_RATIO = 0.5;
 type AppStatus = "belum" | "dilamar" | "wawancara" | "diterima" | "ditolak";
-type AppStatusFilter = "semua" | AppStatus;
 type Theme = "light" | "dark";
 
 const STATUS_LABELS: Record<AppStatus, string> = {
@@ -90,14 +75,7 @@ function downloadCSV(
 
 const DEFAULT_FILTERS = {
   sort: "terbaru" as SortKey,
-  vacancyStatus: "semua" as VacancyStatusFilter,
-  appStatusFilter: "semua" as AppStatusFilter,
-  cities: [] as string[],
-  provinces: [] as string[],
-  minKuota: "",
-  maxKuota: "",
-  maxHariLalu: "",
-  favoritesOnly: false,
+  peluangTinggiOnly: false,
 };
 
 export default function VacancyExplorer({
@@ -107,25 +85,9 @@ export default function VacancyExplorer({
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>(DEFAULT_FILTERS.sort);
-  const [vacancyStatus, setVacancyStatus] = useState<VacancyStatusFilter>(
-    DEFAULT_FILTERS.vacancyStatus
+  const [peluangTinggiOnly, setPeluangTinggiOnly] = useState(
+    DEFAULT_FILTERS.peluangTinggiOnly
   );
-  const [appStatusFilter, setAppStatusFilter] = useState<AppStatusFilter>(
-    DEFAULT_FILTERS.appStatusFilter
-  );
-  const [cities, setCities] = useState<string[]>(DEFAULT_FILTERS.cities);
-  const [provinces, setProvinces] = useState<string[]>(
-    DEFAULT_FILTERS.provinces
-  );
-  const [minKuota, setMinKuota] = useState(DEFAULT_FILTERS.minKuota);
-  const [maxKuota, setMaxKuota] = useState(DEFAULT_FILTERS.maxKuota);
-  const [maxHariLalu, setMaxHariLalu] = useState(DEFAULT_FILTERS.maxHariLalu);
-  const [favoritesOnly, setFavoritesOnly] = useState(
-    DEFAULT_FILTERS.favoritesOnly
-  );
-  const [showFilters, setShowFilters] = useState(false);
-  const [cityQuery, setCityQuery] = useState("");
-  const [provinceQuery, setProvinceQuery] = useState("");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
 
@@ -133,19 +95,6 @@ export default function VacancyExplorer({
   const [statusMap, setStatusMap] = useState<Record<string, AppStatus>>({});
   const [theme, setTheme] = useState<Theme>("light");
   const [hydrated, setHydrated] = useState(false);
-
-  // "now" only needs to exist once render happens on the client; no effect
-  // required to set an initial value, so no cascading setState-in-effect.
-  const [now, setNow] = useState<number>(() => Date.now());
-
-  // Subscribe to the passage of time (a genuine external "system") so the
-  // relative timestamps stay fresh. This is the one legitimate setState
-  // call inside an effect: it happens in a callback, not synchronously
-  // during the effect body.
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   // Load persisted state from localStorage. localStorage isn't available
   // during server render, so this has to run on the client after mount —
@@ -171,15 +120,8 @@ export default function VacancyExplorer({
         if (filterRaw) {
           const f = JSON.parse(filterRaw);
           if (f.sort) setSort(f.sort);
-          if (f.vacancyStatus) setVacancyStatus(f.vacancyStatus);
-          if (f.appStatusFilter) setAppStatusFilter(f.appStatusFilter);
-          if (Array.isArray(f.cities)) setCities(f.cities);
-          if (Array.isArray(f.provinces)) setProvinces(f.provinces);
-          if (typeof f.minKuota === "string") setMinKuota(f.minKuota);
-          if (typeof f.maxKuota === "string") setMaxKuota(f.maxKuota);
-          if (typeof f.maxHariLalu === "string") setMaxHariLalu(f.maxHariLalu);
-          if (typeof f.favoritesOnly === "boolean")
-            setFavoritesOnly(f.favoritesOnly);
+          if (typeof f.peluangTinggiOnly === "boolean")
+            setPeluangTinggiOnly(f.peluangTinggiOnly);
         }
       } catch {
         // localStorage tidak tersedia atau datanya rusak — abaikan, pakai default.
@@ -216,91 +158,10 @@ export default function VacancyExplorer({
       FILTER_KEY,
       JSON.stringify({
         sort,
-        vacancyStatus,
-        appStatusFilter,
-        cities,
-        provinces,
-        minKuota,
-        maxKuota,
-        maxHariLalu,
-        favoritesOnly,
+        peluangTinggiOnly,
       })
     );
-  }, [
-    sort,
-    vacancyStatus,
-    appStatusFilter,
-    cities,
-    provinces,
-    minKuota,
-    maxKuota,
-    maxHariLalu,
-    favoritesOnly,
-    hydrated,
-  ]);
-
-  const provinsiOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    vacancies.forEach((v) => {
-      const name = extractProvince(v.address);
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    });
-    return Array.from(counts.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, count]) => ({ name, count }));
-  }, [vacancies]);
-
-  const visibleProvinsiOptions = useMemo(() => {
-    const q = provinceQuery.trim().toLowerCase();
-    const filtered = q
-      ? provinsiOptions.filter((o) => o.name.toLowerCase().includes(q))
-      : provinsiOptions;
-    const selected = provinsiOptions.filter(
-      (o) => provinces.includes(o.name) && !filtered.includes(o)
-    );
-    return [...selected, ...filtered];
-  }, [provinsiOptions, provinceQuery, provinces]);
-
-  function toggleProvince(name: string) {
-    setProvinces((prev) =>
-      prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]
-    );
-  }
-
-  const kotaOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    vacancies.forEach((v) => {
-      if (
-        provinces.length > 0 &&
-        !provinces.includes(extractProvince(v.address))
-      )
-        return;
-      const name = v.city?.name;
-      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
-    });
-    return Array.from(counts.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, count]) => ({ name, count }));
-  }, [vacancies, provinces]);
-
-  const visibleKotaOptions = useMemo(() => {
-    const q = cityQuery.trim().toLowerCase();
-    const filtered = q
-      ? kotaOptions.filter((o) => o.name.toLowerCase().includes(q))
-      : kotaOptions;
-    // Kota yang sudah dicentang tetap tampil di atas walau tidak cocok pencarian,
-    // supaya gampang di-uncheck lagi tanpa harus hapus kata kunci dulu.
-    const selected = kotaOptions.filter(
-      (o) => cities.includes(o.name) && !filtered.includes(o)
-    );
-    return [...selected, ...filtered];
-  }, [kotaOptions, cityQuery, cities]);
-
-  function toggleCity(name: string) {
-    setCities((prev) =>
-      prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name]
-    );
-  }
+  }, [sort, peluangTinggiOnly, hydrated]);
 
   function toggleFavorite(id: string) {
     setFavorites((prev) => {
@@ -322,40 +183,18 @@ export default function VacancyExplorer({
     });
   }
 
-  const activeFilterCount = [
-    vacancyStatus !== "semua",
-    appStatusFilter !== "semua",
-    cities.length > 0,
-    provinces.length > 0,
-    minKuota !== "",
-    maxKuota !== "",
-    maxHariLalu !== "",
-    favoritesOnly,
-  ].filter(Boolean).length;
+  const activeFilterCount = [peluangTinggiOnly].filter(Boolean).length;
 
   function resetFilters() {
-    setVacancyStatus(DEFAULT_FILTERS.vacancyStatus);
-    setAppStatusFilter(DEFAULT_FILTERS.appStatusFilter);
-    setCities(DEFAULT_FILTERS.cities);
-    setProvinces(DEFAULT_FILTERS.provinces);
-    setMinKuota(DEFAULT_FILTERS.minKuota);
-    setMaxKuota(DEFAULT_FILTERS.maxKuota);
-    setMaxHariLalu(DEFAULT_FILTERS.maxHariLalu);
-    setFavoritesOnly(DEFAULT_FILTERS.favoritesOnly);
-    setCityQuery("");
-    setProvinceQuery("");
+    setPeluangTinggiOnly(DEFAULT_FILTERS.peluangTinggiOnly);
   }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const minK = minKuota === "" ? null : Number(minKuota);
-    const maxK = maxKuota === "" ? null : Number(maxKuota);
-    const maxDays = maxHariLalu === "" ? null : Number(maxHariLalu);
 
     const list = vacancies.filter((v) => {
       const ratio =
         v.quantity_needed > 0 ? v.total_applications / v.quantity_needed : 0;
-      const appStatus: AppStatus = statusMap[v.id] ?? "belum";
 
       if (q) {
         const hit =
@@ -365,26 +204,7 @@ export default function VacancyExplorer({
           extractProvince(v.address).toLowerCase().includes(q);
         if (!hit) return false;
       }
-      if (vacancyStatus === "terbuka" && ratio >= 1) return false;
-      if (vacancyStatus === "kompetitif" && ratio < 1) return false;
-      if (appStatusFilter !== "semua" && appStatus !== appStatusFilter)
-        return false;
-      if (favoritesOnly && !favorites.has(v.id)) return false;
-      if (cities.length > 0 && !cities.includes(v.city?.name ?? ""))
-        return false;
-      if (
-        provinces.length > 0 &&
-        !provinces.includes(extractProvince(v.address))
-      )
-        return false;
-      if (minK !== null && v.quantity_needed < minK) return false;
-      if (maxK !== null && v.quantity_needed > maxK) return false;
-      if (maxDays !== null) {
-        const days = Math.floor(
-          (now - new Date(v.published_at).getTime()) / 86400000
-        );
-        if (days > maxDays) return false;
-      }
+      if (peluangTinggiOnly && ratio >= PELUANG_TINGGI_RATIO) return false;
       return true;
     });
 
@@ -409,22 +229,7 @@ export default function VacancyExplorer({
       );
     }
     return sorted;
-  }, [
-    vacancies,
-    query,
-    sort,
-    vacancyStatus,
-    appStatusFilter,
-    favoritesOnly,
-    favorites,
-    cities,
-    provinces,
-    minKuota,
-    maxKuota,
-    maxHariLalu,
-    now,
-    statusMap,
-  ]);
+  }, [vacancies, query, sort, peluangTinggiOnly]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -432,17 +237,7 @@ export default function VacancyExplorer({
   // Kalau kriteria filter/sort/pencarian berubah, balik ke halaman 1.
   // Ini pola "adjust state saat render" dari React docs, bukan effect,
   // jadi gak memicu cascading render.
-  const filterKey = JSON.stringify({
-    query,
-    sort,
-    vacancyStatus,
-    appStatusFilter,
-    favoritesOnly,
-    cities,
-    minKuota,
-    maxKuota,
-    maxHariLalu,
-  });
+  const filterKey = JSON.stringify({ query, sort, peluangTinggiOnly });
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
@@ -497,12 +292,6 @@ export default function VacancyExplorer({
           className="flex-1"
         />
         <Button
-          variant={showFilters ? "default" : "outline"}
-          onClick={() => setShowFilters((s) => !s)}>
-          <SlidersHorizontal />
-          Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-        </Button>
-        <Button
           variant="outline"
           size="icon"
           title={theme === "dark" ? "Mode terang" : "Mode gelap"}
@@ -542,208 +331,6 @@ export default function VacancyExplorer({
         </div>
       )}
 
-      {showFilters && (
-        <Card className="mb-4">
-          <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="f-status"
-                className="text-sm text-muted-foreground">
-                Status lowongan
-              </label>
-              <Select
-                value={vacancyStatus}
-                onValueChange={(v) =>
-                  setVacancyStatus(v as VacancyStatusFilter)
-                }>
-                <SelectTrigger id="f-status">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="semua">Semua</SelectItem>
-                  <SelectItem value="terbuka">Masih terbuka</SelectItem>
-                  <SelectItem value="kompetitif">
-                    Kompetitif (pelamar ≥ kuota)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="f-appstatus"
-                className="text-sm text-muted-foreground">
-                Status lamaran saya
-              </label>
-              <Select
-                value={appStatusFilter}
-                onValueChange={(v) => setAppStatusFilter(v as AppStatusFilter)}>
-                <SelectTrigger id="f-appstatus">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="semua">Semua</SelectItem>
-                  {STATUS_ORDER.map((s) => (
-                    <SelectItem
-                      key={s}
-                      value={s}>
-                      {STATUS_LABELS[s]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="f-kuota-min"
-                className="text-sm text-muted-foreground">
-                Kuota minimum
-              </label>
-              <Input
-                id="f-kuota-min"
-                type="number"
-                min={0}
-                placeholder="misal 5"
-                value={minKuota}
-                onChange={(e) => setMinKuota(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="f-kuota-max"
-                className="text-sm text-muted-foreground">
-                Kuota maksimum
-              </label>
-              <Input
-                id="f-kuota-max"
-                type="number"
-                min={0}
-                placeholder="misal 20"
-                value={maxKuota}
-                onChange={(e) => setMaxKuota(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="f-hari"
-                className="text-sm text-muted-foreground">
-                Diposting dalam
-              </label>
-              <Select
-                value={maxHariLalu || "any"}
-                onValueChange={(v) =>
-                  setMaxHariLalu(!v || v === "any" ? "" : v)
-                }>
-                <SelectTrigger id="f-hari">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="any">Kapan saja</SelectItem>
-                  <SelectItem value="1">24 jam terakhir</SelectItem>
-                  <SelectItem value="7">7 hari terakhir</SelectItem>
-                  <SelectItem value="30">30 hari terakhir</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox
-                  checked={favoritesOnly}
-                  onCheckedChange={(c) => setFavoritesOnly(c === true)}
-                />
-                Hanya favorit ⭐
-              </label>
-            </div>
-
-            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-              <label
-                htmlFor="f-provinsi-cari"
-                className="text-sm text-muted-foreground">
-                Provinsi ({provinces.length || "semua"})
-              </label>
-              <Input
-                id="f-provinsi-cari"
-                type="search"
-                placeholder="Cari provinsi…"
-                value={provinceQuery}
-                onChange={(e) => setProvinceQuery(e.target.value)}
-                className="mb-1"
-              />
-              <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
-                {visibleProvinsiOptions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Tidak ada provinsi yang cocok.
-                  </p>
-                ) : (
-                  visibleProvinsiOptions.map(({ name, count }) => (
-                    <label
-                      key={name}
-                      className="flex items-center gap-1.5 text-sm cursor-pointer">
-                      <Checkbox
-                        checked={provinces.includes(name)}
-                        onCheckedChange={() => toggleProvince(name)}
-                      />
-                      <span>{name}</span>
-                      <span className="text-muted-foreground/70">{count}</span>
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-              <label
-                htmlFor="f-kota-cari"
-                className="text-sm text-muted-foreground">
-                Kota ({cities.length || "semua"})
-              </label>
-              <Input
-                id="f-kota-cari"
-                type="search"
-                placeholder="Cari kota/kabupaten…"
-                value={cityQuery}
-                onChange={(e) => setCityQuery(e.target.value)}
-                className="mb-1"
-              />
-              <div className="flex flex-wrap gap-3 max-h-40 overflow-y-auto p-1">
-                {visibleKotaOptions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Tidak ada kota yang cocok.
-                  </p>
-                ) : (
-                  visibleKotaOptions.map(({ name, count }) => (
-                    <label
-                      key={name}
-                      className="flex items-center gap-1.5 text-sm cursor-pointer">
-                      <Checkbox
-                        checked={cities.includes(name)}
-                        onCheckedChange={() => toggleCity(name)}
-                      />
-                      <span>{name}</span>
-                      <span className="text-muted-foreground/70">{count}</span>
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-          </CardContent>
-          {activeFilterCount > 0 && (
-            <CardFooter>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={resetFilters}>
-                Reset filter
-              </Button>
-            </CardFooter>
-          )}
-        </Card>
-      )}
-
       <div
         className="flex flex-wrap gap-2 mb-3"
         role="group"
@@ -764,6 +351,18 @@ export default function VacancyExplorer({
             {label}
           </Button>
         ))}
+        <Button
+          size="sm"
+          variant={peluangTinggiOnly ? "default" : "outline"}
+          aria-pressed={peluangTinggiOnly}
+          className={
+            peluangTinggiOnly
+              ? "bg-success text-success-foreground hover:bg-success/80 border-transparent"
+              : "text-success border-success/40 hover:bg-success/10"
+          }
+          onClick={() => setPeluangTinggiOnly((s) => !s)}>
+          Peluang lolos tertinggi
+        </Button>
       </div>
 
       <p className="text-sm text-muted-foreground mb-3">
@@ -800,6 +399,7 @@ export default function VacancyExplorer({
                   : 0;
               const fill = Math.min(ratio, 1) * 100;
               const competitive = ratio >= 1;
+              const peluangTinggi = ratio < PELUANG_TINGGI_RATIO;
               const isFav = favorites.has(v.id);
               return (
                 <li key={v.id}>
@@ -852,15 +452,30 @@ export default function VacancyExplorer({
                             <span className="text-muted-foreground">kuota</span>
                           </span>
                         </div>
-                        <Badge variant={competitive ? "warning" : "default"}>
-                          {competitive ? "kompetitif" : "masih terbuka"}
+                        <Badge
+                          variant={
+                            competitive
+                              ? "warning"
+                              : peluangTinggi
+                              ? "success"
+                              : "default"
+                          }>
+                          {competitive
+                            ? "kompetitif"
+                            : peluangTinggi
+                            ? "peluang tinggi"
+                            : "masih terbuka"}
                         </Badge>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
                         <div
                           className={cn(
                             "h-full rounded-full transition-all",
-                            competitive ? "bg-warning" : "bg-primary"
+                            competitive
+                              ? "bg-warning"
+                              : peluangTinggi
+                              ? "bg-success"
+                              : "bg-primary"
                           )}
                           style={{ width: `${fill}%` }}
                         />
@@ -869,6 +484,7 @@ export default function VacancyExplorer({
 
                     <Button
                       className="w-full"
+                      nativeButton={false}
                       render={
                         <a
                           href={vacancyUrl(v)}
