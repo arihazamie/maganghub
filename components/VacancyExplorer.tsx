@@ -10,9 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Star, Moon, Sun, Download, ExternalLink } from "lucide-react";
 
-type SortKey = "terbaru" | "kuota" | "sepi" | "organisasi";
+type SortKey = "terbaru" | "kuota" | "sepi" | "organisasi" | "peluang";
 
-const PELUANG_TINGGI_RATIO = 0.5;
+// Dipakai buat badge "peluang tinggi/kompetitif" di tiap kartu, dan buat
+// urutan sort "peluang" (bukan buat buang lowongan — cuma nentuin urutan).
+const PELUANG_TINGGI_RATIO_FALLBACK = 0.5;
 type AppStatus = "belum" | "dilamar" | "wawancara" | "diterima" | "ditolak";
 type Theme = "light" | "dark";
 
@@ -75,7 +77,6 @@ function downloadCSV(
 
 const DEFAULT_FILTERS = {
   sort: "terbaru" as SortKey,
-  peluangTinggiOnly: false,
 };
 
 export default function VacancyExplorer({
@@ -85,9 +86,6 @@ export default function VacancyExplorer({
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>(DEFAULT_FILTERS.sort);
-  const [peluangTinggiOnly, setPeluangTinggiOnly] = useState(
-    DEFAULT_FILTERS.peluangTinggiOnly
-  );
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
 
@@ -120,8 +118,6 @@ export default function VacancyExplorer({
         if (filterRaw) {
           const f = JSON.parse(filterRaw);
           if (f.sort) setSort(f.sort);
-          if (typeof f.peluangTinggiOnly === "boolean")
-            setPeluangTinggiOnly(f.peluangTinggiOnly);
         }
       } catch {
         // localStorage tidak tersedia atau datanya rusak — abaikan, pakai default.
@@ -154,14 +150,8 @@ export default function VacancyExplorer({
 
   useEffect(() => {
     if (!hydrated) return;
-    localStorage.setItem(
-      FILTER_KEY,
-      JSON.stringify({
-        sort,
-        peluangTinggiOnly,
-      })
-    );
-  }, [sort, peluangTinggiOnly, hydrated]);
+    localStorage.setItem(FILTER_KEY, JSON.stringify({ sort }));
+  }, [sort, hydrated]);
 
   function toggleFavorite(id: string) {
     setFavorites((prev) => {
@@ -183,19 +173,30 @@ export default function VacancyExplorer({
     });
   }
 
-  const activeFilterCount = [peluangTinggiOnly].filter(Boolean).length;
-
-  function resetFilters() {
-    setPeluangTinggiOnly(DEFAULT_FILTERS.peluangTinggiOnly);
+  function resetSearch() {
+    setQuery("");
   }
+
+  // Median rasio pelamar/quota seluruh dataset — dipakai buat badge
+  // "peluang tinggi" tiap kartu. TIDAK dipakai buat buang lowongan lagi;
+  // urutan "peluang lolos tertinggi" cuma sorting, bukan filtering, jadi
+  // gak ada lowongan yang hilang dari daftar.
+  const peluangTinggiThreshold = useMemo(() => {
+    const ratios = vacancies
+      .filter((v) => v.quantity_needed > 0)
+      .map((v) => v.total_applications / v.quantity_needed)
+      .sort((a, b) => a - b);
+    if (ratios.length === 0) return PELUANG_TINGGI_RATIO_FALLBACK;
+    const mid = Math.floor(ratios.length / 2);
+    return ratios.length % 2 === 0
+      ? (ratios[mid - 1] + ratios[mid]) / 2
+      : ratios[mid];
+  }, [vacancies]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
 
     const list = vacancies.filter((v) => {
-      const ratio =
-        v.quantity_needed > 0 ? v.total_applications / v.quantity_needed : 0;
-
       if (q) {
         const hit =
           v.position_name?.toLowerCase().includes(q) ||
@@ -204,7 +205,6 @@ export default function VacancyExplorer({
           extractProvince(v.address).toLowerCase().includes(q);
         if (!hit) return false;
       }
-      if (peluangTinggiOnly && ratio >= PELUANG_TINGGI_RATIO) return false;
       return true;
     });
 
@@ -227,9 +227,15 @@ export default function VacancyExplorer({
       sorted.sort((a, b) =>
         (a.organizer?.name ?? "").localeCompare(b.organizer?.name ?? "")
       );
+    } else if (sort === "peluang") {
+      const ratioOf = (v: Vacancy) =>
+        v.quantity_needed > 0
+          ? v.total_applications / v.quantity_needed
+          : Infinity;
+      sorted.sort((a, b) => ratioOf(a) - ratioOf(b));
     }
     return sorted;
-  }, [vacancies, query, sort, peluangTinggiOnly]);
+  }, [vacancies, query, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -237,7 +243,7 @@ export default function VacancyExplorer({
   // Kalau kriteria filter/sort/pencarian berubah, balik ke halaman 1.
   // Ini pola "adjust state saat render" dari React docs, bukan effect,
   // jadi gak memicu cascading render.
-  const filterKey = JSON.stringify({ query, sort, peluangTinggiOnly });
+  const filterKey = JSON.stringify({ query, sort });
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
@@ -341,6 +347,7 @@ export default function VacancyExplorer({
             ["kuota", "Kuota terbesar"],
             ["sepi", "Paling sepi peminat"],
             ["organisasi", "Nama perusahaan"],
+            ["peluang", "Peluang lolos tertinggi–terendah"],
           ] as [SortKey, string][]
         ).map(([key, label]) => (
           <Button
@@ -351,18 +358,6 @@ export default function VacancyExplorer({
             {label}
           </Button>
         ))}
-        <Button
-          size="sm"
-          variant={peluangTinggiOnly ? "default" : "outline"}
-          aria-pressed={peluangTinggiOnly}
-          className={
-            peluangTinggiOnly
-              ? "bg-success text-success-foreground hover:bg-success/80 border-transparent"
-              : "text-success border-success/40 hover:bg-success/10"
-          }
-          onClick={() => setPeluangTinggiOnly((s) => !s)}>
-          Peluang lolos tertinggi
-        </Button>
       </div>
 
       <p className="text-sm text-muted-foreground mb-3">
@@ -378,14 +373,14 @@ export default function VacancyExplorer({
       {filtered.length === 0 ? (
         <Card className="p-8 text-center">
           <p className="text-muted-foreground mb-3">
-            Tidak ada lowongan yang cocok dengan filter ini.
+            Tidak ada lowongan yang cocok dengan pencarian ini.
           </p>
-          {activeFilterCount > 0 && (
+          {query.trim() !== "" && (
             <Button
               variant="outline"
               size="sm"
-              onClick={resetFilters}>
-              Reset filter
+              onClick={resetSearch}>
+              Reset pencarian
             </Button>
           )}
         </Card>
@@ -396,10 +391,10 @@ export default function VacancyExplorer({
               const ratio =
                 v.quantity_needed > 0
                   ? v.total_applications / v.quantity_needed
-                  : 0;
+                  : Infinity;
               const fill = Math.min(ratio, 1) * 100;
               const competitive = ratio >= 1;
-              const peluangTinggi = ratio < PELUANG_TINGGI_RATIO;
+              const peluangTinggi = ratio <= peluangTinggiThreshold;
               const isFav = favorites.has(v.id);
               return (
                 <li key={v.id}>
